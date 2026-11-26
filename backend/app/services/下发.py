@@ -1,7 +1,7 @@
 import json
 from datetime import datetime, timezone
 
-from app.db import 连接
+from app.db import 开写, 连接
 from fastapi import HTTPException
 
 
@@ -12,12 +12,16 @@ def 此刻() -> str:
 def 下一票(体: dict) -> dict:
     conn = 连接()
     try:
+        开写(conn)
         版本键 = 体["版本键"]
         桶键 = 体["桶键"]
         票号 = 体.get("票号") or f"票-{版本键}-{桶键}"
         ver = conn.execute("SELECT * FROM 开关版本 WHERE 版本键=?", (版本键,)).fetchone()
         if not ver:
             raise HTTPException(400, f"版本未入轨:{版本键}")
+        if ver["状态"] == "已失效":
+            # 失效命运不可被下发复活。
+            raise HTTPException(409, f"版本已失效，禁止复活下发:{版本键}")
         if ver["状态"] not in ("已入轨", "灰度中"):
             raise HTTPException(400, f"版本状态不可下发:{ver['状态']}")
         bucket = conn.execute("SELECT * FROM 分桶规 WHERE 桶键=? AND 状态='生效'", (桶键,)).fetchone()
@@ -28,18 +32,28 @@ def 下一票(体: dict) -> dict:
         已 = conn.execute("SELECT * FROM 下发票 WHERE 票号=?", (票号,)).fetchone()
         if 已 and 已["状态"] == "已下发":
             return {"票号": 票号, "状态": "已下发", "幂等": True}
+        if 已 and 已["状态"] in ("已失效", "已回滚"):
+            # 失效/回滚票不复活，也不续世代。
+            raise HTTPException(409, f"票已{已['状态']}，禁止复活下发:{票号}")
         conn.execute(
-            """INSERT INTO 下发票(票号, 开关键, 版本键, 桶键, 状态, 下发时, 世代, 说明)
-               VALUES (?,?,?,?,?,?,?,?)
+            """INSERT INTO 下发票(票号, 开关键, 版本键, 桶键, 状态, 下发时, 世代, 纪元, 说明)
+               VALUES (?,?,?,?,?,?,?,?,?)
                ON CONFLICT(票号) DO UPDATE SET
-                 状态='已下发', 下发时=excluded.下发时, 世代=下发票.世代+1""",
-            (票号, ver["开关键"], 版本键, 桶键, "已下发", 此刻(), 1, 体.get("说明", "")),
+                 状态='已下发', 下发时=excluded.下发时, 世代=下发票.世代+1,
+                 纪元=excluded.纪元""",
+            (
+                票号, ver["开关键"], 版本键, 桶键, "已下发", 此刻(), 1,
+                int(ver["纪元"]), 体.get("说明", ""),
+            ),
         )
         conn.execute(
             "UPDATE 开关版本 SET 状态='灰度中' WHERE 版本键=?", (版本键,)
         )
         conn.commit()
         return {"票号": 票号, "状态": "已下发", "幂等": False}
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 

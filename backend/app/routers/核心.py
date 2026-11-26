@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 from app.db import 夹具目录, 连接
 from app.services import 入轨, 分桶, 下发, 回读, 命运, 贯验, 目录
+from app.modules import 失效回声处置
 
 路由 = APIRouter(prefix="/api")
 
@@ -30,11 +31,13 @@ class 下发请求(BaseModel):
 
 class 回读请求(BaseModel):
     证号: str = ""
+    旁证号: str = ""
     票号: str
     边缘键: str
     所见版本键: str = ""
     结果: str = "确认"
     说明: str = ""
+    写锁秒: float | None = None
 
 
 class 回滚请求(BaseModel):
@@ -47,6 +50,11 @@ class 失效请求(BaseModel):
     说明: str = ""
 
 
+class 放量门请求(BaseModel):
+    票号: str
+    门槛: int = 1
+
+
 @路由.get("/健康")
 def 健康():
     return {
@@ -55,6 +63,7 @@ def 健康():
         "领域": "基础设施",
         "子方向": "中间件",
         "骨架": "开关版本入轨→分桶灰度下发→回读确认→失效/回滚互证",
+        "失效回声口径": "以拒收回声为准",
     }
 
 
@@ -136,6 +145,21 @@ def 列回读():
         conn.close()
 
 
+@路由.get("/回声旁证")
+def 列旁证(票号: str = ""):
+    return 失效回声处置.列旁证(票号)
+
+
+@路由.get("/放量门")
+def 列放量门(票号: str = ""):
+    return 失效回声处置.列放量门(票号)
+
+
+@路由.get("/票翻查")
+def 翻票(票号: str):
+    return 失效回声处置.翻票(票号)
+
+
 @路由.get("/命运账")
 def 列命运():
     conn = 连接()
@@ -191,6 +215,11 @@ def 做回读(体: 回读请求):
     return 回读.记回读(体.model_dump())
 
 
+@路由.post("/回声")
+def 做回声(体: 回读请求):
+    return 失效回声处置.收回声(体.model_dump())
+
+
 @路由.post("/回滚")
 def 做回滚(体: 回滚请求):
     return 命运.回滚票(体.model_dump())
@@ -199,6 +228,51 @@ def 做回滚(体: 回滚请求):
 @路由.post("/失效")
 def 做失效(体: 失效请求):
     return 命运.失效版本(体.model_dump())
+
+
+@路由.post("/放量门")
+def 做放量门(体: 放量门请求):
+    return 失效回声处置.过放量门(体.model_dump())
+
+
+_动作表 = {
+    "入轨": lambda x: 入轨.入一批(x),
+    "分桶": lambda x: 分桶.写桶(x),
+    "下发": lambda x: 下发.下一票(x),
+    "回读": lambda x: 回读.记回读(x),
+    "回声": lambda x: 失效回声处置.收回声(x),
+    "失效": lambda x: 命运.失效版本(x),
+    "回滚": lambda x: 命运.回滚票(x),
+    "放量门": lambda x: 失效回声处置.过放量门(x),
+}
+
+
+def _跑场景(体: dict) -> dict:
+    """场景夹具：按 步骤 顺序跑，任一步失败即停并回报。"""
+    结果 = []
+    for i, 步 in enumerate(体.get("步骤") or [], 1):
+        动作 = 步.get("动作")
+        参数 = {k: v for k, v in 步.items() if k != "动作"}
+        if 动作 not in _动作表:
+            raise HTTPException(400, f"场景第 {i} 步未知动作:{动作}")
+        try:
+            结果.append({"步": i, "动作": 动作, "结果": _动作表[动作](参数)})
+        except HTTPException as e:
+            结果.append({"步": i, "动作": 动作, "错误": e.detail, "状态码": e.status_code})
+            if not 步.get("允许失败"):
+                return {"批次编号": 体.get("批次编号") or "场景", "中止": True, "结果": 结果}
+    conn = 连接()
+    try:
+        批次 = 体.get("批次编号") or "场景"
+        报告 = {"类型": "场景", "结果": 结果}
+        conn.execute(
+            "INSERT OR REPLACE INTO 装载批次(编号, 时刻, 报告) VALUES (?,?,?)",
+            (批次, 失效回声处置.此刻(), json.dumps(报告, ensure_ascii=False)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {"批次编号": 体.get("批次编号") or "场景", "报告": 报告}
 
 
 @路由.post("/装载/夹具")
@@ -219,6 +293,10 @@ def 装夹具(名: str = "入轨样例"):
         return 回读.装回读夹具(体)
     if 类型 == "回滚":
         return 命运.回滚票(体)
+    if 类型 == "失效":
+        return 命运.失效版本(体)
+    if 类型 == "场景":
+        return _跑场景(体)
     raise HTTPException(400, f"未知夹具类型:{类型}")
 
 

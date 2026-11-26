@@ -1,11 +1,20 @@
 import json
 from datetime import datetime, timezone
 
-from app.db import 连接
+from app.db import 开写, 连接
+from fastapi import HTTPException
 
 
 def 此刻() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _下个纪元(conn, 开关键: str) -> int:
+    """同开关键的下一个纪元：只增不减。新版本入轨即推进纪元。"""
+    row = conn.execute(
+        "SELECT MAX(纪元) AS m FROM 开关版本 WHERE 开关键=?", (开关键,)
+    ).fetchone()
+    return int(row["m"] or 0) + 1
 
 
 def 入一批(体: dict) -> dict:
@@ -15,6 +24,7 @@ def 入一批(体: dict) -> dict:
     写入 = 0
     跳过 = 0
     try:
+        开写(conn)
         for v in 版本们:
             开关键 = v["开关键"]
             版本号 = int(v["版本号"])
@@ -26,9 +36,12 @@ def 入一批(体: dict) -> dict:
             if 已:
                 跳过 += 1
                 continue
+            # 新版本入轨推进纪元。并发的失效/回声因写锁互斥，要么先要么后，不会交错。
+            纪元 = _下个纪元(conn, 开关键)
             conn.execute(
-                "INSERT INTO 开关版本(版本键, 开关键, 版本号, 载荷, 状态, 入轨时, 说明) VALUES (?,?,?,?,?,?,?)",
-                (版本键, 开关键, 版本号, 载荷, "已入轨", 此刻(), v.get("说明", "")),
+                "INSERT INTO 开关版本(版本键, 开关键, 版本号, 载荷, 状态, 纪元, 入轨时, 说明) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (版本键, 开关键, 版本号, 载荷, "已入轨", 纪元, 此刻(), v.get("说明", "")),
             )
             写入 += 1
         报告 = {"写入": 写入, "跳过": 跳过, "类型": "入轨"}
@@ -38,5 +51,8 @@ def 入一批(体: dict) -> dict:
         )
         conn.commit()
         return {"批次编号": 批次, "报告": 报告}
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()

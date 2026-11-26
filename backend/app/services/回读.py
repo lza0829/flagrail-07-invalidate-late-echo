@@ -1,8 +1,8 @@
 import json
 from datetime import datetime, timezone
 
-from app.db import 连接
-from fastapi import HTTPException
+from app.db import 开写, 连接
+from app.modules.失效回声处置 import 收回声
 
 
 def 此刻() -> str:
@@ -10,31 +10,12 @@ def 此刻() -> str:
 
 
 def 记回读(体: dict) -> dict:
-    conn = 连接()
-    try:
-        票号 = 体["票号"]
-        ticket = conn.execute("SELECT * FROM 下发票 WHERE 票号=?", (票号,)).fetchone()
-        if not ticket:
-            raise HTTPException(400, f"下发票不存在:{票号}")
-        if ticket["状态"] not in ("已下发", "回滚中"):
-            raise HTTPException(400, f"票状态不可回读:{ticket['状态']}")
-        证号 = 体.get("证号") or f"证-{票号}-{体['边缘键']}"
-        所见 = 体.get("所见版本键") or ticket["版本键"]
-        结果 = 体.get("结果", "确认")
-        if 结果 == "确认" and 所见 != ticket["版本键"]:
-            结果 = "偏差"
-        conn.execute(
-            """INSERT INTO 回读证(证号, 票号, 边缘键, 所见版本键, 结果, 回读时, 说明)
-               VALUES (?,?,?,?,?,?,?)
-               ON CONFLICT(证号) DO UPDATE SET
-                 所见版本键=excluded.所见版本键, 结果=excluded.结果,
-                 回读时=excluded.回读时, 说明=excluded.说明""",
-            (证号, 票号, 体["边缘键"], 所见, 结果, 此刻(), 体.get("说明", "")),
-        )
-        conn.commit()
-        return {"证号": 证号, "结果": 结果}
-    finally:
-        conn.close()
+    """正式回读统一入口。
+
+    票仍有效 → 记正式确认（回读证）。票/版本已失效的迟到回声 → 由
+    「失效回声处置」裁定为旁证或拒收，正式确认计数不增。
+    """
+    return 收回声(体)
 
 
 def 装回读夹具(体: dict) -> dict:
@@ -44,6 +25,7 @@ def 装回读夹具(体: dict) -> dict:
         结果.append(记回读(item))
     conn = 连接()
     try:
+        开写(conn)
         报告 = {"类型": "回读", "结果": 结果}
         conn.execute(
             "INSERT OR REPLACE INTO 装载批次(编号, 时刻, 报告) VALUES (?,?,?)",

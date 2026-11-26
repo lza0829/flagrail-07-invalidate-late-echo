@@ -64,6 +64,14 @@ export default function 轨台() {
           </span>
           <span>
             <i>05</i>
+            <b>{概.旁证}</b>旁证
+          </span>
+          <span>
+            <i>06</i>
+            <b>{概.放量门拒绝}</b>放量拒
+          </span>
+          <span>
+            <i>07</i>
             <b>{概.命运条}</b>命运
           </span>
         </div>

@@ -1,0 +1,17 @@
+{
+  "类型": "场景",
+  "批次编号": "场景-确认后失效再回声",
+  "说明": "先正式确认，再失效，再迟到回声：正式确认计数不得回升，放量仍拒。",
+  "步骤": [
+    {"动作": "入轨", "版本": [{"开关键": "checkout.new_tax", "版本号": 3, "版本键": "checkout.new_tax@3", "载荷": {"enabled": true}}]},
+    {"动作": "分桶", "桶键": "checkout.new_tax-gray10", "开关键": "checkout.new_tax", "桶类型": "百分比", "规则": {"percent": 10}},
+    {"动作": "下发", "票号": "票-checkout.new_tax@3-gray10", "版本键": "checkout.new_tax@3", "桶键": "checkout.new_tax-gray10"},
+    {"动作": "回读", "票号": "票-checkout.new_tax@3-gray10", "边缘键": "edge-a", "所见版本键": "checkout.new_tax@3"},
+    {"动作": "回读", "票号": "票-checkout.new_tax@3-gray10", "边缘键": "edge-b", "所见版本键": "checkout.new_tax@3"},
+    {"动作": "放量门", "票号": "票-checkout.new_tax@3-gray10", "门槛": 2},
+    {"动作": "失效", "版本键": "checkout.new_tax@3", "说明": "确认后失效"},
+    {"动作": "回声", "票号": "票-checkout.new_tax@3-gray10", "边缘键": "edge-a", "所见版本键": "checkout.new_tax@3", "说明": "第一次迟到回声"},
+    {"动作": "回读", "票号": "票-checkout.new_tax@3-gray10", "边缘键": "edge-c", "所见版本键": "checkout.new_tax@3", "说明": "失效后新边缘走正式回读入口"},
+    {"动作": "放量门", "票号": "票-checkout.new_tax@3-gray10", "门槛": 2}
+  ]
+}

@@ -294,6 +294,50 @@ td code, .mono {
 .徽章.败 { background: var(--败底); color: var(--败) }
 .徽章.信 { background: var(--信底); color: var(--信) }
 
+.小题 {
+  font-size: 1rem;
+  font-weight: 700;
+  margin: 1.6rem 0 0.5rem;
+  letter-spacing: 0.04em;
+  border-left: 3px solid var(--信);
+  padding-left: 0.55rem;
+}
+.微题 {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--淡);
+  margin: 0.9rem 0 0.4rem;
+  letter-spacing: 0.04em;
+}
+.小述 { font-size: 0.84rem; margin: -0.15rem 0 0.6rem; }
+.小注 { font-size: 0.74rem; color: var(--败); margin-left: 0.3rem }
+.填 {
+  border: 1px solid var(--线);
+  background: var(--块);
+  border-radius: 2px;
+  padding: 0.5rem 0.7rem;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--墨);
+  min-width: 20rem;
+}
+.填:focus { outline: 2px solid var(--信); outline-offset: -1px }
+.翻档 {
+  margin-top: 0.9rem;
+  padding: 0.85rem;
+  border: 1px solid var(--线弱);
+  background: var(--块);
+}
+.翻行 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem 1.4rem;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.8rem;
+  color: var(--淡);
+}
+.翻行 b { color: var(--墨); font-size: 0.95rem; margin-left: 0.3rem }
+
 @keyframes brand-in {
   from { opacity: 0; letter-spacing: 0.4em; transform: translateY(8px) }
   to { opacity: 1; letter-spacing: 0.22em; transform: translateY(0) }
